@@ -7,7 +7,7 @@
 #include <string.h>
 
 #define MIN_SIZE 5
-#define MAX_SIZE 30
+#define MAX_SIZE 20
 #define WALL     '#'
 #define EMPTY    '.'
 #define TREE     'T'

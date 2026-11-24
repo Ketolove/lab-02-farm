@@ -17,6 +17,7 @@ Player* player_create(void) {
     p->max_hp = 100;
     p->cur_stam = 100;
     p->max_stam = 100;
+    p->defense = 2;
     p->gold = 0;
     p->x = 0;
     p->y = 0;
@@ -55,6 +56,7 @@ void player_show_card(const Player* p, int day, int hour, const Weather* w) {
     printf("Имя:     %s\n", p->name);
     printf("HP:      %d/%d\n", p->cur_hp, p->max_hp);
     printf("Стамина: %d/%d\n", p->cur_stam, p->max_stam);
+    printf("Защита: %d\n", p->defense);
     printf("Золото:  %d\n", p->gold);
     printf("Время:   День %d, %02d:00\n", day, hour);
     printf("Погода:  %s, %d°C, ветер %d\n",

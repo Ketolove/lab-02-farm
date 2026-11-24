@@ -11,6 +11,8 @@ typedef struct {
     char name[MAX_NAME_LEN];
     int  cur_hp, max_hp;
     int  cur_stam, max_stam;
+    int attack;
+    int defense;
     int  gold;
     int  x, y;
     int  inventory[INV_LEN];
