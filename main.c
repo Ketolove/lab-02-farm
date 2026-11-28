@@ -1,6 +1,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "player.h"
 #include "map.h"
+#include "entity.h"
 #include "utils.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,21 +20,19 @@ typedef struct {
     Weather weather;
 } Game;
 
-static void print_hud(const Game* g, const Map* m) {
+static void print_hud(const Game* g, const Map* m, const char* event) {
     if (!g || !g->hero) return;
-
-    printf("HP: %d/%d | Стамина: %d/%d | Золото: %d",
+    printf("HP: %d/%d | Стамина: %d/%d | Атака: %d | Защита: %d | Золото: %d",
         g->hero->cur_hp, g->hero->max_hp,
         g->hero->cur_stam, g->hero->max_stam,
+        g->hero->attack, g->hero->defense,
         g->hero->gold);
-
     if (m) printf(" | Этаж: %d", m->level);
-
     printf(" | Время: День %d, %02d:00 | Погода: %s, %d°C, ветер %d\n",
         g->day, g->hour,
         weather_name(g->weather.type),
-        g->weather.temperature,
-        g->weather.wind_power);
+        g->weather.temperature, g->weather.wind_power);
+    if (event && event[0]) printf("Последнее событие: %s\n", event);
 }
 
 static void print_main_menu(const Player* h) {
@@ -63,49 +62,35 @@ static void print_time_menu(void) {
 
 static void recreate_hero(Game* g) {
     if (g->hero) {
-        printf("Персонаж уже существует (адрес: %p). Удалить и создать нового? (y/n): ",
-            (void*)g->hero);
+        printf("Персонаж уже существует. Удалить и создать нового? (y/n): ");
         char ans;
         if (scanf(" %c", &ans) != 1) { clear_input(); return; }
         clear_input();
-        if (ans != 'y' && ans != 'Y') {
-            printf("Отменено.\n");
-            return;
-        }
+        if (ans != 'y' && ans != 'Y') { printf("Отменено.\n"); return; }
         player_destroy(g->hero);
         g->hero = NULL;
     }
 
     g->hero = player_create();
-    if (!g->hero) {
-        printf("Не удалось создать персонажа.\n");
-        return;
-    }
+    if (!g->hero) { printf("Не удалось создать персонажа.\n"); return; }
 
     g->day = 1;
     g->hour = 8;
     g->weather = weather_generate();
     printf("Погода на старте: %s, %d°C, ветер %d.\n",
         weather_name(g->weather.type),
-        g->weather.temperature,
-        g->weather.wind_power);
+        g->weather.temperature, g->weather.wind_power);
 }
 
 static void do_adventure(Game* g) {
-    if (!g->hero) {
-        printf("Сначала создайте персонажа.\n");
-        return;
-    }
+    if (!g->hero) { printf("Сначала создайте персонажа.\n"); return; }
     if (!player_is_ready(g->hero, g->hour)) {
         printf("Персонаж не готов к приключениям!\n");
         return;
     }
 
     Map* m = map_create();
-    if (!m) {
-        printf("Ошибка выделения памяти под карту.\n");
-        return;
-    }
+    if (!m) { printf("Ошибка выделения памяти.\n"); return; }
 
     if (!map_generate_forest(m, g->hero)) {
         fprintf(stderr, "Ошибка генерации карты.\n");
@@ -113,18 +98,20 @@ static void do_adventure(Game* g) {
         return;
     }
 
+    player_reset_run_stats(g->hero);
+
+    char event[256] = "Старт приключения.";
     printf("Сгенерирован лес %dx%d\n", m->width, m->height);
-    print_hud(g, m);
+    print_hud(g, m, event);
     map_print(m);
 
     int running = 1;
+    int end_reason = 0;
+
     while (running) {
         printf("Направление (W/A/S/D, Q - выйти): ");
         char cmd;
-        if (scanf(" %c", &cmd) != 1) {
-            clear_input();
-            break;
-        }
+        if (scanf(" %c", &cmd) != 1) { clear_input(); break; }
 
         int dx = 0, dy = 0;
         switch (cmd) {
@@ -142,36 +129,52 @@ static void do_adventure(Game* g) {
         }
 
         MoveResult r = map_try_move(m, g->hero, &g->day, &g->hour,
-            &g->weather, dx, dy);
+            &g->weather, dx, dy, event, sizeof event);
 
         putchar('\n');
-        print_hud(g, m);
+        print_hud(g, m, event);
         map_print(m);
 
         switch (r) {
         case MOVE_OUT_OF_STAM:
-            printf("Обморок! Спасатели доставили героя домой, забрав половину золота.\n");
+            printf("Обморок! Спасатели доставили героя домой.\n");
             g->hero->gold /= 2;
+            end_reason = 1;
             running = 0;
             break;
         case MOVE_MAP_CHANGED:
             printf(m->type == MAP_CAVE ? "[Вы в пещере]\n" : "[Вы в лесу]\n");
+            break;
+        case MOVE_INTERACT:
+            printf("[Взаимодействие]\n");
             break;
         case MOVE_OK:
         case MOVE_BLOCKED:
         default:
             break;
         }
+
+        if (g->hero->cur_hp <= 0) {
+            printf("Герой погиб! Экстренная эвакуация.\n");
+            g->hero->gold /= 2;
+            end_reason = 2;
+            running = 0;
+        }
     }
+
+    const char* reason =
+        end_reason == 0 ? "штатный выход (Q)" :
+        end_reason == 1 ? "обморок (стамина/время)" :
+        "смерть в бою";
+    utils_write_run_report(g->hero->name, g->day, g->hour, m->level,
+        g->hero->run_resources, g->hero->run_monsters,
+        g->hero->gold, reason);
 
     map_destroy(m);
 }
 
 static void time_submenu(Game* g) {
-    if (!g->hero) {
-        printf("Сначала создайте персонажа.\n");
-        return;
-    }
+    if (!g->hero) { printf("Сначала создайте персонажа.\n"); return; }
 
     int in_time = 1;
     while (in_time) {
@@ -181,21 +184,15 @@ static void time_submenu(Game* g) {
             printf("Ошибка ввода.\n");
             continue;
         }
-
         switch (choice) {
-        case 0:
-            in_time = 0;
-            break;
-
+        case 0: in_time = 0; break;
         case 1:
-            print_hud(g, NULL);
+            print_hud(g, NULL, NULL);
             break;
-
         case 2: {
             int max_wait = hours_until_2am(g->hour);
-            printf("Сейчас: День %d, %02d:00. До ближайших 02:00 можно ждать не больше %d ч.\n",
+            printf("Сейчас: День %d, %02d:00. Можно ждать не больше %d ч.\n",
                 g->day, g->hour, max_wait);
-
             int h;
             printf("Сколько часов ждать? ");
             if (!read_int(&h) || h < 1 || h > max_wait) {
@@ -203,12 +200,9 @@ static void time_submenu(Game* g) {
                 break;
             }
             advance_hours(&g->day, &g->hour, h);
-            printf("Прошло %d ч. Теперь: День %d, %02d:00\n",
-                h, g->day, g->hour);
-            print_hud(g, NULL);
+            print_hud(g, NULL, NULL);
             break;
         }
-
         case 3:
             player_sleep(g->hero);
             g->day += 1;
@@ -216,10 +210,8 @@ static void time_submenu(Game* g) {
             g->weather = weather_generate();
             printf("Новый день. Погода: %s, %d°C, ветер %d.\n",
                 weather_name(g->weather.type),
-                g->weather.temperature,
-                g->weather.wind_power);
-            printf("Вы проспали до утра. День %d, %02d:00\n", g->day, g->hour);
-            print_hud(g, NULL);
+                g->weather.temperature, g->weather.wind_power);
+            print_hud(g, NULL, NULL);
             break;
         }
     }
@@ -232,13 +224,10 @@ static void write_diary(Game* g) {
     if (!fgets(note, sizeof note, stdin)) return;
     note[strcspn(note, "\n")] = '\0';
 
-    utils_write_diary(g->hero->name,
-        g->day, g->hour,
+    utils_write_diary(g->hero->name, g->day, g->hour,
         weather_name(g->weather.type),
-        g->weather.temperature,
-        g->weather.wind_power,
-        g->hero,
-        note);
+        g->weather.temperature, g->weather.wind_power,
+        g->hero, note);
 }
 
 int main(void) {
@@ -258,10 +247,9 @@ int main(void) {
     int running = 1;
     while (running) {
         print_main_menu(g.hero);
-
         int choice;
         if (!read_int(&choice) || choice < 0 || choice > 11) {
-            printf("Ошибка ввода, попробуйте ещё раз!\n");
+            printf("Ошибка ввода.\n");
             continue;
         }
 
@@ -270,65 +258,46 @@ int main(void) {
             printf("Выход.\n");
             running = 0;
             break;
-
-        case 1:
-            recreate_hero(&g);
-            break;
-
+        case 1: recreate_hero(&g); break;
         case 2:
             if (!g.hero) { printf("Сначала создайте персонажа.\n"); break; }
             player_show_card(g.hero, g.day, g.hour, &g.weather);
             break;
-
-        case 3:
-            time_submenu(&g);
-            break;
-
+        case 3: time_submenu(&g); break;
         case 4:
             if (!g.hero) { printf("Сначала создайте персонажа.\n"); break; }
             player_show_inventory(g.hero);
             break;
-
         case 5:
             if (!g.hero) { printf("Сначала создайте персонажа.\n"); break; }
             player_put_item(g.hero);
             break;
-
         case 6:
             if (!g.hero) { printf("Сначала создайте персонажа.\n"); break; }
             player_clean_slot(g.hero);
             break;
-
         case 7:
             if (!g.hero) { printf("Сначала создайте персонажа.\n"); break; }
             player_show_uniques(g.hero);
             break;
-
         case 8:
             if (!g.hero) { printf("Сначала создайте персонажа.\n"); break; }
             player_find_item(g.hero);
             break;
-
         case 9:
             if (!g.hero) { printf("Сначала создайте персонажа.\n"); break; }
             write_diary(&g);
             break;
-
         case 10:
             if (!g.hero) { printf("Сначала создайте персонажа.\n"); break; }
             utils_count_supplies();
             break;
-
         case 11:
             do_adventure(&g);
             break;
         }
     }
 
-    if (g.hero) {
-        player_destroy(g.hero);
-        g.hero = NULL;
-    }
-
+    if (g.hero) { player_destroy(g.hero); g.hero = NULL; }
     return 0;
 }

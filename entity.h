@@ -25,5 +25,19 @@ typedef struct {
     int  alive;
 } Entity;
 
+struct Map;
+struct Player;
+
+
+Entity* entity_at(struct Map* m, int x, int y);
+
+
+int  entity_generate_for_map(struct Map* m, int level);
+
+
+void entity_free(Entity* arr);
+
+int  entity_interact(struct Map* m, struct Player* p, Entity* e,
+    char* event_out, int event_sz);
 
 #endif
