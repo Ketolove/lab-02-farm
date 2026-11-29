@@ -9,7 +9,8 @@ typedef enum {
     ENT_TREE = 0,
     ENT_ROCK,
     ENT_HEAL,
-    ENT_MONSTER
+    ENT_MONSTER,
+    ENT_CHEST,
 } EntityType;
 
 typedef struct {
@@ -32,7 +33,7 @@ struct Player;
 Entity* entity_at(struct Map* m, int x, int y);
 
 
-int  entity_generate_for_map(struct Map* m, int level);
+int  entity_generate_for_map(struct Map* m, struct Player* p, int level);
 
 
 void entity_free(Entity* arr);

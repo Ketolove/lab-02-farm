@@ -25,7 +25,7 @@ static int scaled(int base, float mult, int level) {
     return (int)(v + 0.5f);
 }
 
-int entity_generate_for_map(Map* m, int level) {
+int entity_generate_for_map(Map* m, Player* p, int level) {
     if (!m || !m->grid) return 0;
 
     int area = m->width * m->height;
@@ -41,7 +41,6 @@ int entity_generate_for_map(Map* m, int level) {
         int x = 1 + rand() % (m->width - 2);
         int y = 1 + rand() % (m->height - 2);
         if (m->grid[y][x] != '.') continue;
-        if (entity_at(m, x, y)) continue;
 
         Entity e;
         memset(&e, 0, sizeof e);
@@ -56,20 +55,21 @@ int entity_generate_for_map(Map* m, int level) {
             e.drop_item_id = 1;
             m->grid[y][x] = 'T';
         }
-        else if (roll < 85) {
+        else if (roll < 65) {
             e.type = ENT_ROCK;
             e.max_hp = scaled(12, ENTITY_HP_MULT, level);
             e.drop_item_id = 2;
             m->grid[y][x] = 'R';
         }
-        else if (roll < 95) {
+
+        else if (roll < 85) {
             e.type = ENT_HEAL;
             e.max_hp = 1;
             e.heal_hp = scaled(10, ENTITY_HP_MULT, level);
             e.heal_stam = scaled(5, ENTITY_HP_MULT, level);
             m->grid[y][x] = '+';
         }
-        else {
+        else if (roll < 95) {
             e.type = ENT_MONSTER;
             e.max_hp = scaled(15, ENTITY_MONSTER_MULT, level);
             e.attack = scaled(4, ENTITY_MONSTER_MULT, level);
@@ -77,6 +77,14 @@ int entity_generate_for_map(Map* m, int level) {
             e.reward_gold = 10 * level;
             e.drop_item_id = (rand() % 2) ? 3 : 5;
             m->grid[y][x] = 'M';
+        }
+        else {
+            e.type = ENT_CHEST;
+            e.max_hp = 0;
+            e.drop_item_id = rand() % 2;
+            e.reward_gold = 30 * level;
+            e.heal_hp = p->max_stam;
+            m->grid[y][x] = 'C';
         }
         e.hp = e.max_hp;
 
@@ -149,6 +157,20 @@ int entity_interact(Map* m, Player* p, Entity* e,
         if (event_out)
             snprintf(event_out, event_sz,
                 "Вы съели ягоды: +%d HP, +%d стамины.", dh, ds);
+        return 1;
+    }
+
+    case ENT_CHEST: {
+        e->alive = 0;
+        m->grid[e->y][e->x] = '.';
+        p->gold += e->reward_gold;
+        int got = player_add_item(p, e->drop_item_id);
+        if (event_out)
+            snprintf(event_out, event_sz,
+                got ? "Сундук открыт! +%d золота, предмет: %s."
+                : "Сундук открыт! +%d золота. Рюкзак полон.",
+                e->reward_gold,
+                got ? p->item_catalog[e->drop_item_id] + 2 : "");
         return 1;
     }
 

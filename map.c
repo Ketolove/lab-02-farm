@@ -8,7 +8,7 @@
 #include <string.h>
 
 #define MIN_SIZE 5
-#define MAX_SIZE 30
+#define MAX_SIZE 20
 #define WALL     '#'
 #define EMPTY    '.'
 #define HERO     '@'
@@ -138,16 +138,14 @@ static int generate_common(Map* m, Player* h, MapType type) {
     m->entities = NULL;
     m->entity_count = 0;
 
-    int w, hh, obs;
+    int w, hh;
     if (type == MAP_FOREST) {
         w = MIN_SIZE + rand() % (MAX_SIZE - MIN_SIZE + 1);
         hh = MIN_SIZE + rand() % (MAX_SIZE - MIN_SIZE + 1);
-        obs = 0;
     }
     else {
         w = 5 + rand() % 4;
         hh = 5 + rand() % 4;
-        obs = 0;
     }
 
     if (!alloc_grid(m, w, hh)) return 0;
@@ -168,7 +166,7 @@ static int generate_common(Map* m, Player* h, MapType type) {
     }
     place_symbol(m, type == MAP_FOREST ? CAVE_IN : CAVE_OUT);
 
-    if (!entity_generate_for_map(m, m->level)) {
+    if (!entity_generate_for_map(m, h, m->level)) {
         return 0;
     }
     return 1;
@@ -198,9 +196,11 @@ static int hurricane_blocks_transition(Player* h, Weather* w) {
     return 1;
 }
 
-static MoveResult do_transition(Map* m, Player* h, int* hour,
+static MoveResult do_transition(Map* m, Player* h, int* day, int* hour,
     Weather* w, int to_cave,
     char* event_out, int event_sz) {
+    (void)day;
+
     int cost = MAP_CHANGED_STAM;
     if (w->type == WEATHER_RAIN) {
         cost *= 2;
@@ -237,21 +237,14 @@ static MoveResult do_transition(Map* m, Player* h, int* hour,
         snprintf(event_out, event_sz, "Переход на этаж %d. Погода: %s.",
             m->level, weather_name(w->type));
 
-    if (h->cur_stam <= 0) {
-        if (event_out) snprintf(event_out, event_sz, "Выносливость на нуле — обморок.");
-        return MOVE_OUT_OF_STAM;
-    }
-    if (*hour == 2) {
-        if (event_out) snprintf(event_out, event_sz, "02:00 — обморок.");
-        return MOVE_OUT_OF_STAM;
-    }
+    if (h->cur_stam <= 0) return MOVE_OUT_OF_STAM;
+    if (*hour == 2) return MOVE_OUT_OF_STAM;
     return MOVE_MAP_CHANGED;
 }
 
 MoveResult map_try_move(Map* m, Player* h, int* day, int* hour,
     Weather* w, int dx, int dy,
     char* event_out, int event_sz) {
-    (void)day;
     if (event_out && event_sz > 0) event_out[0] = '\0';
 
     int nx = h->x + dx;
@@ -274,9 +267,8 @@ MoveResult map_try_move(Map* m, Player* h, int* day, int* hour,
         if (h->cur_stam < 0) h->cur_stam = 0;
 
         int rc = entity_interact(m, h, e, event_out, event_sz);
-        if (rc < 0) {
-            return MOVE_OUT_OF_STAM;
-        }
+        if (rc < 0) return MOVE_OUT_OF_STAM;
+
         if (h->cur_stam <= 0) {
             if (event_out) snprintf(event_out, event_sz, "Стамина на нуле — обморок.");
             return MOVE_OUT_OF_STAM;
@@ -286,11 +278,11 @@ MoveResult map_try_move(Map* m, Player* h, int* day, int* hour,
 
     if (target == CAVE_IN) {
         printf("Вы спускаетесь в пещеру...\n");
-        return do_transition(m, h, hour, w, 1, event_out, event_sz);
+        return do_transition(m, h, day, hour, w, 1, event_out, event_sz);
     }
     if (target == CAVE_OUT) {
         printf("Вы выбираетесь на поверхность...\n");
-        return do_transition(m, h, hour, w, 0, event_out, event_sz);
+        return do_transition(m, h, day, hour, w, 0, event_out, event_sz);
     }
 
     if (w->type == WEATHER_HURRICANE && (rand() % 100) < 20) {
