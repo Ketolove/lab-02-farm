@@ -40,10 +40,8 @@ struct Player;
 
 Map* map_create(void);
 void  map_destroy(Map* m);
-
 int   map_generate_forest(Map* m, struct Player* h);
 int   map_generate_cave(Map* m, struct Player* h);
-
 void  map_print(const Map* m);
 
 MoveResult map_try_move(Map* m, struct Player* h,

@@ -25,12 +25,42 @@ static int scaled(int base, float mult, int level) {
     return (int)(v + 0.5f);
 }
 
+static Entity make_chest(int x, int y, int level) {
+    Entity e;
+    memset(&e, 0, sizeof e);
+    e.type = ENT_CHEST;
+    e.x = x;
+    e.y = y;
+    e.alive = 1;
+    e.max_hp = 1;
+    e.hp = 1;
+    e.reward_gold = CHEST_GOLD_BASE * level;
+
+    int trophies[] = { 3, 5, 8 };
+    e.drop_item_id = trophies[rand() % 3];
+
+    if ((rand() % 100) < MIMIC_CHANCE) {
+        e.is_mimic = 1;
+        int mimic_level = level + MIMIC_LEVEL_BONUS;
+        e.max_hp = scaled(15, ENTITY_MONSTER_MULT, mimic_level);
+        e.hp = e.max_hp;
+        e.attack = scaled(4, ENTITY_MONSTER_MULT, mimic_level);
+        e.defense = scaled(1, ENTITY_MONSTER_MULT, mimic_level);
+        e.reward_gold = 20 * mimic_level;
+        e.drop_item_id = (rand() % 2) ? 3 : 5;
+    }
+    return e;
+}
+
 int entity_generate_for_map(Map* m, Player* p, int level) {
-    if (!m || !m->grid) return 0;
+    if (!m || !m->grid || !p) return 0;
 
     int area = m->width * m->height;
     int count = (int)(area * ENTITY_DENSITY);
     if (count < 1) count = 1;
+
+    int max_free = (m->width - 2) * (m->height - 2) - 1;
+    if (count > max_free) count = max_free;
 
     Entity* arr = (Entity*)malloc((size_t)count * sizeof(Entity));
     if (!arr) return 0;
@@ -49,27 +79,26 @@ int entity_generate_for_map(Map* m, Player* p, int level) {
         e.alive = 1;
 
         int roll = rand() % 100;
-        if (roll < 50) {
+        if (roll < 45) {
             e.type = ENT_TREE;
             e.max_hp = scaled(10, ENTITY_HP_MULT, level);
             e.drop_item_id = 1;
             m->grid[y][x] = 'T';
         }
-        else if (roll < 65) {
+        else if (roll < 60) {
             e.type = ENT_ROCK;
             e.max_hp = scaled(12, ENTITY_HP_MULT, level);
             e.drop_item_id = 2;
             m->grid[y][x] = 'R';
         }
-
-        else if (roll < 85) {
+        else if (roll < 78) {
             e.type = ENT_HEAL;
             e.max_hp = 1;
             e.heal_hp = scaled(10, ENTITY_HP_MULT, level);
             e.heal_stam = scaled(5, ENTITY_HP_MULT, level);
             m->grid[y][x] = '+';
         }
-        else if (roll < 95) {
+        else if (roll < 90) {
             e.type = ENT_MONSTER;
             e.max_hp = scaled(15, ENTITY_MONSTER_MULT, level);
             e.attack = scaled(4, ENTITY_MONSTER_MULT, level);
@@ -79,15 +108,10 @@ int entity_generate_for_map(Map* m, Player* p, int level) {
             m->grid[y][x] = 'M';
         }
         else {
-            e.type = ENT_CHEST;
-            e.max_hp = 0;
-            e.drop_item_id = rand() % 2;
-            e.reward_gold = 30 * level;
-            e.heal_hp = p->max_stam;
+            e = make_chest(x, y, level);
             m->grid[y][x] = 'C';
         }
         e.hp = e.max_hp;
-
         arr[placed++] = e;
     }
 
@@ -113,6 +137,7 @@ int entity_interact(Map* m, Player* p, Entity* e,
     if (!m || !p || !e || !e->alive) return 0;
 
     switch (e->type) {
+
     case ENT_TREE:
     case ENT_ROCK: {
         int dmg = calc_damage(p->attack, 0);
@@ -161,16 +186,79 @@ int entity_interact(Map* m, Player* p, Entity* e,
     }
 
     case ENT_CHEST: {
-        e->alive = 0;
-        m->grid[e->y][e->x] = '.';
-        p->gold += e->reward_gold;
-        int got = player_add_item(p, e->drop_item_id);
+        if (!e->is_mimic) {
+            int hp_before = p->cur_hp;
+            p->cur_hp += CHEST_HEAL_HP;
+            if (p->cur_hp > p->max_hp) p->cur_hp = p->max_hp;
+            int healed = p->cur_hp - hp_before;
+
+            p->gold += e->reward_gold;
+            int got = player_add_item(p, e->drop_item_id);
+
+            e->alive = 0;
+            m->grid[e->y][e->x] = '.';
+
+            if (event_out) {
+                if (got)
+                    snprintf(event_out, event_sz,
+                        "Клад! +%d золота, +%d HP, предмет: %s.",
+                        e->reward_gold, healed,
+                        p->item_catalog[e->drop_item_id] + 2);
+                else
+                    snprintf(event_out, event_sz,
+                        "Клад! +%d золота, +%d HP. Рюкзак полон — предмет потерян.",
+                        e->reward_gold, healed);
+            }
+            return 1;
+        }
+
+        e->type = ENT_MONSTER;
+        e->is_mimic = 0;
+
         if (event_out)
             snprintf(event_out, event_sz,
-                got ? "Сундук открыт! +%d золота, предмет: %s."
-                : "Сундук открыт! +%d золота. Рюкзак полон.",
-                e->reward_gold,
-                got ? p->item_catalog[e->drop_item_id] + 2 : "");
+                "Мимик! Сундук оказался монстром (hp %d, atk %d, def %d)!",
+                e->hp, e->attack, e->defense);
+
+        int dmg_to_monster = calc_damage(p->attack, e->defense);
+        e->hp -= dmg_to_monster;
+
+        int dmg_to_hero = calc_damage(e->attack, p->defense);
+        p->cur_hp -= dmg_to_hero;
+        if (p->cur_hp < 0) p->cur_hp = 0;
+
+        if (e->hp <= 0) {
+            e->alive = 0;
+            m->grid[e->y][e->x] = '.';
+            p->run_monsters++;
+            p->gold += e->reward_gold;
+
+            int got_trophy = player_add_item(p, e->drop_item_id);
+            if (event_out) {
+                if (got_trophy)
+                    snprintf(event_out, event_sz,
+                        "Мимик повержен! +%d золота, трофей: %s.",
+                        e->reward_gold,
+                        p->item_catalog[e->drop_item_id] + 2);
+                else
+                    snprintf(event_out, event_sz,
+                        "Мимик повержен! +%d золота. Рюкзак полон — трофей потерян.",
+                        e->reward_gold);
+            }
+            return 1;
+        }
+
+        if (p->cur_hp <= 0) {
+            if (event_out)
+                snprintf(event_out, event_sz,
+                    "Мимик нанёс смертельный удар (%d урона).", dmg_to_hero);
+            return -1;
+        }
+
+        if (event_out)
+            snprintf(event_out, event_sz,
+                "Бой с мимиком: вы нанесли %d, получили %d. Мимик: %d hp, вы: %d hp.",
+                dmg_to_monster, dmg_to_hero, e->hp, p->cur_hp);
         return 1;
     }
 
