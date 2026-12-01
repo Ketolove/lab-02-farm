@@ -5,7 +5,7 @@
 #define ENTITY_MONSTER_MULT   1.5f
 #define ENTITY_DENSITY        0.15f
 #define MIMIC_CHANCE          30
-#define MIMIC_LEVEL_BONUS     3
+#define MIMIC_LEVEL_BONUS     1
 #define CHEST_HEAL_HP         20
 #define CHEST_GOLD_BASE       30
 

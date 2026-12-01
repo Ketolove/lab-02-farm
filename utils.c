@@ -77,7 +77,7 @@ void utils_write_run_report(const char* hero_name,
     FILE* fp = fopen("diary.txt", "a");
     if (!fp) return;
 
-    fprintf(fp, "=== Отчёт о походе ===\n");
+    fprintf(fp, "Отчёт о походе:\n");
     fprintf(fp, "Герой: %s\n", hero_name);
     fprintf(fp, "Причина завершения: %s\n", reason);
     fprintf(fp, "День %d, %02d:00, этаж %d\n", day, hour, level);

@@ -36,7 +36,7 @@ static Entity make_chest(int x, int y, int level) {
     e.hp = 1;
     e.reward_gold = CHEST_GOLD_BASE * level;
 
-    int trophies[] = { 3, 5, 8 };
+    int trophies[] = {0, 3, 4, 5, 6, 7}; // пусто, семена, лейка, ведро, удобрение, корзина
     e.drop_item_id = trophies[rand() % 3];
 
     if ((rand() % 100) < MIMIC_CHANCE) {
@@ -47,7 +47,7 @@ static Entity make_chest(int x, int y, int level) {
         e.attack = scaled(4, ENTITY_MONSTER_MULT, mimic_level);
         e.defense = scaled(1, ENTITY_MONSTER_MULT, mimic_level);
         e.reward_gold = 20 * mimic_level;
-        e.drop_item_id = (rand() % 2) ? 3 : 5;
+        e.drop_item_id = (rand() % INV_LEN);
     }
     return e;
 }
@@ -104,7 +104,7 @@ int entity_generate_for_map(Map* m, Player* p, int level) {
             e.attack = scaled(4, ENTITY_MONSTER_MULT, level);
             e.defense = scaled(1, ENTITY_MONSTER_MULT, level);
             e.reward_gold = 10 * level;
-            e.drop_item_id = (rand() % 2) ? 3 : 5;
+            e.drop_item_id = (rand() % 2) ? 4 : 5; // лейка или ведро?
             m->grid[y][x] = 'M';
         }
         else {
@@ -214,6 +214,7 @@ int entity_interact(Map* m, Player* p, Entity* e,
 
         e->type = ENT_MONSTER;
         e->is_mimic = 0;
+        m->grid[e->y][e->x] = '$';
 
         if (event_out)
             snprintf(event_out, event_sz,
